@@ -1,0 +1,68 @@
+pkgname=pleamar
+pkgver=0.8.8
+pkgrel=1
+pkgdesc='Wayland shell toolkit and runtime (AMD FX-4320 build)'
+arch=('x86_64')
+url='https://github.com/k4ditano/pleamar'
+license=('BSD-3-Clause')
+depends=('glibc' 'libgcc' 'libstdc++' 'wayland' 'libxkbcommon' 'pam' 'fontconfig' 'vulkan-icd-loader')
+makedepends=('rust' 'cargo-about')
+checkdepends=('ttf-dejavu')
+optdepends=('vulkan-radeon: RADV Vulkan driver for the Radeon RX 470'
+            'mesa: OpenGL fallback'
+            'ttf-dejavu: fonts for scenes if no system font is installed'
+            'pipewire-pulse: use audio widgets with an existing PipeWire setup')
+options=('strip' '!debug' '!lto')
+_commit=1b223293e8a75026856283fbd2b76eca530ce7a5
+_target=x86_64-unknown-linux-gnu
+source=("${pkgname}-${_commit}.tar.gz::https://codeload.github.com/k4ditano/pleamar/tar.gz/${_commit}"
+        'about.toml' 'about.hbs' 'hyprland.conf')
+sha256sums=('dbb960df0ef5a390d3ea6a3ce49c7d7fddd3f7d2625afc1a6a79e3b846f269c4'
+            'd11baec1e62ac8a8ad4ba27a485dd3843e79ad20e94c55b853624ee30f32a4bd'
+            '5c7c4f805d0d5da112ce9a29d800d916c7da023bf6f521d6c7736d42b389fbdb'
+            '78bebd405ca77f2e1b48ee695a131f47bae32e243e6f4bf23a87c1856d68a657')
+b2sums=('242dfef66b056e60582d508abfd3d4058173bd7507f2d72ab9e7ff766ff74c59036c41f6e09d858a807fdc84b04c6164842251a59bbf5305021a561d327bfcfa'
+        'd237ee101db334c4478bde2ea2dcc2ffdbabf71e12ac8730869c815be36fb6b64aaacea72d8a0fb80f4a1674bcd2c71d744c12fcfd20e4295d26792a0fc4ca7c'
+        '774fcfe6e12b57362ffa2eb872370772c94e57e3e9a55d271a9a55212ee37a1142781217804bcdf5d4e21e1f467b6dc97f0316ca04aefbfd68e3cdc6023ee696'
+        '4c07be5ea8182e34db77c664f211b7b7d1aa3ad2cf13c69382fa4e8d346d9bc5f1734fcee253a2a2c48309377f4698a02e753ff098388a6463a1f56186b11c9b')
+
+prepare() {
+  cd "$pkgname-$_commit"
+  cargo fetch --locked --target "$_target"
+  cargo about generate --locked --fail --config "$srcdir/about.toml" \
+    --output-file THIRD-PARTY-LICENSES.txt "$srcdir/about.hbs"
+}
+
+_set_build_flags() {
+  export CFLAGS="${CFLAGS//-march=x86-64/-march=bdver2}"
+  export CXXFLAGS="${CXXFLAGS//-march=x86-64/-march=bdver2}"
+  export CFLAGS="${CFLAGS//-mtune=generic/-mtune=bdver2} -march=bdver2"
+  export CXXFLAGS="${CXXFLAGS//-mtune=generic/-mtune=bdver2} -march=bdver2"
+  export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-C target-cpu=bdver2 -C relro-level=full"
+  local flag
+  for flag in $LDFLAGS; do
+    RUSTFLAGS+=" -C link-arg=$flag"
+  done
+}
+
+build() {
+  cd "$pkgname-$_commit"
+  _set_build_flags
+  CARGO_PROFILE_RELEASE_LTO=thin cargo build --frozen --release --target "$_target" --bin pleamar
+}
+
+check() {
+  cd "$pkgname-$_commit"
+  _set_build_flags
+  # Upstream ignores its real-GPU test in src/gpu.rs by default.
+  CARGO_PROFILE_TEST_DEBUG=0 cargo test --frozen --target "$_target"
+}
+
+package() {
+  cd "$pkgname-$_commit"
+  install -Dm755 "target/$_target/release/pleamar" "$pkgdir/usr/bin/pleamar"
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE THIRD-PARTY-LICENSES.txt
+  install -Dm644 -t "$pkgdir/usr/share/$pkgname/examples" examples/bar.plm examples/bar.luau
+  install -Dm644 -t "$pkgdir/usr/share/$pkgname/examples/common" examples/common/palette.plm
+  install -Dm644 "$srcdir/hyprland.conf" "$pkgdir/usr/share/doc/$pkgname/hyprland.conf"
+}

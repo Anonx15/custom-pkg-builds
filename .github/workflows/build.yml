@@ -1,0 +1,146 @@
+name: Build pleamar for Arch Linux
+
+on:
+  push:
+    paths: ['pleamar/**', '.github/workflows/build.yml']
+  pull_request:
+    paths: ['pleamar/**', '.github/workflows/build.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    container: archlinux:base-devel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Install build and test dependencies
+        run: |
+          pacman -Syu --noconfirm --needed rust cargo-about namcap \
+            wayland libxkbcommon pam fontconfig vulkan-icd-loader ttf-dejavu
+          useradd --create-home builder
+          install -d -o builder -g builder /home/builder/build
+          cp pleamar/{PKGBUILD,.SRCINFO,about.toml,about.hbs,hyprland.conf} /home/builder/build/
+      - name: Check metadata, build and test
+        working-directory: /home/builder/build
+        env:
+          CARGO_BUILD_JOBS: '2'
+        run: |
+          runuser -u builder -- makepkg --printsrcinfo | diff -u .SRCINFO -
+          runuser -u builder -- makepkg --noconfirm
+          namcap PKGBUILD pleamar-*.pkg.tar.zst
+      - name: Upload package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pleamar-arch
+          path: /home/builder/build/pleamar-*.pkg.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+
+  smoke:
+    needs: build
+    runs-on: ubuntu-24.04
+    container: archlinux:base
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: pleamar-arch
+          path: package
+      - name: Install and check the packaged binary and example
+        run: |
+          pacman -Syu --noconfirm --needed ttf-dejavu
+          pacman -U --noconfirm package/pleamar-*.pkg.tar.zst
+          test -s /usr/share/licenses/pleamar/LICENSE
+          test -s /usr/share/licenses/pleamar/THIRD-PARTY-LICENSES.txt
+          ldd /usr/bin/pleamar | tee /tmp/pleamar-ldd
+          if grep -q 'not found' /tmp/pleamar-ldd; then exit 1; fi
+          useradd --create-home smoke
+          runuser -u smoke -- pleamar --version
+          runuser -u smoke -- pleamar --check /usr/share/pleamar/examples/bar.plm
+
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: smoke
+    runs-on: ubuntu-24.04
+    container: archlinux:base
+    timeout-minutes: 15
+    concurrency:
+      group: publish-custom-pkg-builds
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: pleamar-arch
+          path: repo-assets
+      - uses: actions/attest-build-provenance@96278af6caaf10aea03fd8d33a09a777ca52d62f # v3.2.0
+        with:
+          subject-path: repo-assets/*.pkg.tar.zst
+      - name: Install release tools
+        run: pacman -Syu --noconfirm --needed github-cli
+      - name: Create pacman repository
+        working-directory: repo-assets
+        env:
+          PACKAGER_GPG_PRIVATE_KEY: ${{ secrets.PACKAGER_GPG_PRIVATE_KEY }}
+        run: |
+          sign=()
+          if [[ -n "$PACKAGER_GPG_PRIVATE_KEY" ]]; then
+            export GNUPGHOME
+            GNUPGHOME=$(mktemp -d)
+            trap 'rm -rf "$GNUPGHOME"' EXIT
+            printf '%s\n' "$PACKAGER_GPG_PRIVATE_KEY" | gpg --batch --import
+            unset PACKAGER_GPG_PRIVATE_KEY
+            mapfile -t keys < <(gpg --batch --list-secret-keys --with-colons |
+              awk -F: '$1 == "sec" { print $5 }')
+            if [[ ${#keys[@]} -ne 1 ]]; then
+              echo 'PACKAGER_GPG_PRIVATE_KEY must contain exactly one signing key.' >&2
+              exit 1
+            fi
+            sign=(--sign --key "${keys[0]}" --include-sigs)
+            for package in *.pkg.tar.zst; do
+              gpg --batch --no-armor --detach-sign --local-user "${keys[0]}" "$package"
+            done
+          else
+            echo 'No signing key configured; producing unsigned pacman repository.'
+          fi
+          repo-add "${sign[@]}" custom-pkg-builds.db.tar.gz ./*.pkg.tar.zst
+          mkdir ../release
+          assets=(*.pkg.tar.zst custom-pkg-builds.db custom-pkg-builds.files)
+          if (( ${#sign[@]} )); then
+            assets+=(*.pkg.tar.zst.sig custom-pkg-builds.db.sig custom-pkg-builds.files.sig)
+          fi
+          cp -L -- "${assets[@]}" ../release/
+          (cd ../release && sha256sum -- * > SHA256SUMS)
+      - name: Publish rolling release
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          tag=repo
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" --target "$GITHUB_SHA" --title 'Arch Linux package repository' \
+              --notes 'Rolling pacman repository for standalone pleamar (AMD FX-4320).' \
+              --latest=false
+          fi
+          shopt -s nullglob
+          gh release upload "$tag" *.pkg.tar.zst *.pkg.tar.zst.sig --clobber
+          gh release upload "$tag" custom-pkg-builds.* SHA256SUMS --clobber
+          gh release view "$tag" --json assets --jq '.assets[].name' |
+            while IFS= read -r asset; do
+              if [[ ! -f "$asset" ]]; then
+                gh release delete-asset "$tag" "$asset" --yes
+              fi
+            done

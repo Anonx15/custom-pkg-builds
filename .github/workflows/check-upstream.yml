@@ -1,0 +1,49 @@
+name: Check for new pleamar releases
+
+on:
+  schedule:
+    - cron: '17 10 * * 1'
+  workflow_dispatch:
+
+permissions:
+  issues: write
+
+concurrency:
+  group: check-pleamar-upstream
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Compare the packaged version with the latest stable release
+        shell: bash
+        run: |
+          recipe=$(curl --fail --silent --show-error --location --retry 3 \
+            "https://raw.githubusercontent.com/$GH_REPO/main/pleamar/PKGBUILD")
+          current=$(sed -n 's/^pkgver=//p' <<<"$recipe")
+          metadata=$(gh api repos/k4ditano/pleamar/releases/latest --jq '.tag_name,.html_url')
+          readarray -t release <<<"$metadata"
+          latest=${release[0]#v}
+          if [[ ! $current =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || ! $latest =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            printf 'Unexpected package or release version: %s / %s\n' "$current" "$latest" >&2
+            exit 1
+          fi
+          if [[ $current == "$latest" || $(printf '%s\n' "$current" "$latest" | sort -V | tail -1) != "$latest" ]]; then
+            printf 'Already up to date: packaged %s; upstream %s.\n' "$current" "$latest"
+            exit 0
+          fi
+          title='Update pleamar to the latest upstream release'
+          printf -v body 'Packaged version: %s\n\nLatest upstream release: [%s](%s)\n\nReview the release and follow the version-bump steps in the repository README.' \
+            "$current" "$latest" "${release[1]}"
+          matches=$(gh api --paginate "repos/$GH_REPO/issues?state=open&per_page=100" \
+            --jq '.[] | select((has("pull_request") | not) and .title == "Update pleamar to the latest upstream release") | .number')
+          number=${matches%%$'\n'*}
+          if [[ -n $number ]]; then
+            gh api --method PATCH "repos/$GH_REPO/issues/$number" -f body="$body"
+          else
+            gh api --method POST "repos/$GH_REPO/issues" -f title="$title" -f body="$body"
+          fi
