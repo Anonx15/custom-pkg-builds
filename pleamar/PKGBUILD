@@ -55,7 +55,7 @@ build() {
 
 check() {
   cd "$pkgname-$_commit"
-  _set_build_flags
+  # Run timing-sensitive tests natively at the generic CPU baseline.
   # Upstream marks its GPU/compositor tests ignored for headless runs.
   CARGO_PROFILE_TEST_DEBUG=0 cargo test --frozen --target "$_target"
 }
