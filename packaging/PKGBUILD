@@ -128,9 +128,11 @@ build() {
     # unoptimized baseline so they still exercise their own code.
     printf '\n=== pleamar stage: cargo build (bdver2, no AVX) ===\n'
     cargo build --release --frozen --bin pleamar
-    printf '\n=== pleamar stage: upstream tests (unoptimized generic x86-64-v1 test binary) ===\n'
+    printf '\n=== pleamar stage: upstream tests (generic x86-64-v1 test binary) ===\n'
     env -u RUSTFLAGS CARGO_PROFILE_RELEASE_OPT_LEVEL=0 CARGO_PROFILE_RELEASE_LTO=false \
-        cargo test --release --frozen --all-targets --target-dir "$srcdir/target-tests"
+        RUST_TEST_THREADS=1 \
+        cargo test --release --frozen --all-targets --target-dir "$srcdir/target-tests" \
+        -- --test-threads=1
     printf '\n=== pleamar stage: language checks ===\n'
     ./run-tests.sh
     printf '\n=== pleamar stage: third-party licenses ===\n'
