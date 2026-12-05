@@ -2,10 +2,15 @@ name: Build pleamar for Arch Linux
 
 on:
   push:
-    paths: ['pleamar/**', '.github/workflows/build.yml']
+    branches-ignore: [main]
+    paths: ['pleamar/**', '.github/workflows/build.yml', '.github/workflows/build-main.yml']
   pull_request:
-    paths: ['pleamar/**', '.github/workflows/build.yml']
+    paths: ['pleamar/**', '.github/workflows/build.yml', '.github/workflows/build-main.yml']
   workflow_dispatch:
+  workflow_call:
+    secrets:
+      PACKAGER_GPG_PRIVATE_KEY:
+        required: false
 
 permissions:
   contents: read

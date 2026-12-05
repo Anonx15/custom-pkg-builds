@@ -1,0 +1,17 @@
+name: Build and publish pleamar on main
+
+on:
+  push:
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  arch:
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/build.yml
+    secrets:
+      PACKAGER_GPG_PRIVATE_KEY: ${{ secrets.PACKAGER_GPG_PRIVATE_KEY }}
