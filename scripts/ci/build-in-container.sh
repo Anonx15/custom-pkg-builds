@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Run inside the pinned Arch container created by .github/workflows/build.yml.
+set -Eeuo pipefail
+umask 022
+
+: "${GITHUB_WORKSPACE:?GITHUB_WORKSPACE is required}"
+: "${GITHUB_SHA:?GITHUB_SHA is required}"
+
+repo="$GITHUB_WORKSPACE"
+# shellcheck source=packaging/build.env
+source "$repo/packaging/build.env"
+
+export PLEAMAR_BUILD_IMAGE="${PLEAMAR_BUILD_IMAGE:-${ARCH_IMAGE:-unknown}}"
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
+export MAKEFLAGS="${MAKEFLAGS:--j2}"
+export SOURCE_DATE_EPOCH
+export TZ=UTC
+export LC_ALL=C
+
+pacman -Syu --noconfirm --needed \
+    base-devel \
+    ca-certificates \
+    clang \
+    cmake \
+    cargo-about \
+    curl \
+    expat \
+    fontconfig \
+    freetype2 \
+    git \
+    libarchive \
+    libx11 \
+    libxkbcommon \
+    libxrandr \
+    libxrender \
+    lld \
+    namcap \
+    ninja \
+    pkgconf \
+    rust \
+    ttf-dejavu \
+    util-linux \
+    vulkan-headers \
+    vulkan-icd-loader \
+    wayland
+
+if ! id builder >/dev/null 2>&1; then
+    useradd --create-home --user-group --home-dir /build --shell /bin/bash builder
+fi
+install -d -m 0755 -o builder -g builder /build /build/work /build/output
+install -d -m 0755 -o builder -g builder /build/work/repo
+
+# Do not copy credentials, local research, or previous package output into the
+# unprivileged build tree.
+tar \
+    --exclude='./.git' \
+    --exclude='./.cache' \
+    --exclude='./dist' \
+    --exclude='./packaging/src' \
+    --exclude='./packaging/pkg' \
+    -C "$repo" -cf - . | tar -C /build/work/repo -xf -
+chown -R builder:builder /build/work/repo
+
+runuser --preserve-environment -u builder -- \
+    env HOME=/build USER=builder LOGNAME=builder \
+    bash /build/work/repo/scripts/ci/build-as-builder.sh \
+        /build/work/repo /build/output
+
+install -d -m 0755 "$repo/dist"
+cp -a /build/output/. "$repo/dist/"
+chmod -R a+rX "$repo/dist"
+
+printf '\nBuilt artifacts:\n'
+find "$repo/dist" -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort

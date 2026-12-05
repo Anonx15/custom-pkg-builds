@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pleamar — third-party licenses</title>
+<style>
+:root { color-scheme: light dark; }
+body { font: 16px/1.5 system-ui, sans-serif; margin: 2rem auto; max-width: 70rem; padding: 0 1rem; }
+section { border-top: 1px solid #8886; margin-top: 2rem; padding-top: 1rem; }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 0.85rem/1.4 ui-monospace, monospace; }
+li { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<h1>pleamar — third-party licenses</h1>
+<p>This report is generated from the pinned <code>Cargo.lock</code> for
+<code>x86_64-unknown-linux-gnu</code>. It contains the full license texts and the
+crates that use them. The upstream inventory is shipped separately as
+<code>THIRD-PARTY.md</code>.</p>
+<h2>Overview</h2>
+<ul>
+{{#each overview}}
+<li>{{name}} — {{count}} crate(s)</li>
+{{/each}}
+</ul>
+{{#each licenses}}
+<section>
+<h2>{{name}}</h2>
+<h3>Used by</h3>
+<ul>
+{{#each used_by}}
+<li>{{crate.name}} {{crate.version}}</li>
+{{/each}}
+</ul>
+<h3>License text</h3>
+<pre>{{text}}</pre>
+</section>
+{{/each}}
+</body>
+</html>

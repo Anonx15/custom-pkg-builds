@@ -1,0 +1,193 @@
+# Maintainer: Anonx15 <252148166+Anonx15@users.noreply.github.com>
+# Build files in this repository are MIT licensed; pleamar itself is BSD-3-Clause.
+
+pkgname=pleamar
+pkgver=0.8.8
+pkgrel=1
+pkgdesc='Standalone Hyprland shell language and runtime, built for an AMD FX-4320'
+arch=('x86_64')
+url='https://github.com/k4ditano/pleamar'
+license=(
+    'BSD-3-Clause'
+    'MIT'
+    'Apache-2.0'
+    'BSD-2-Clause'
+    '0BSD'
+    'ISC'
+    'Zlib'
+    'Unlicense'
+    'BSL-1.0'
+    'Unicode-3.0'
+    'CC0-1.0'
+)
+depends=(
+    'glibc'
+    'gcc-libs'
+    'wayland'
+    'libxkbcommon'
+    'fontconfig'
+    'freetype2'
+    'pam'
+    'libglvnd'
+    'mesa'
+    'vulkan-icd-loader'
+    'vulkan-radeon'
+)
+makedepends=(
+    'rust'
+    'clang'
+    'lld'
+    'cmake'
+    'ninja'
+    'pkgconf'
+    'git'
+    'wayland'
+    'libxkbcommon'
+    'libx11'
+    'libxrandr'
+    'libxrender'
+    'fontconfig'
+    'freetype2'
+    'expat'
+    'pam'
+    'vulkan-headers'
+    'vulkan-icd-loader'
+    'cargo-about'
+)
+checkdepends=('ttf-dejavu')
+optdepends=(
+    'hyprland: supported compositor'
+    'pipewire: audio and microphone support'
+    'wireplumber: PipeWire session policy'
+    'brightnessctl: brightness controls'
+    'ffmpeg: --film video export'
+    'ttf-dejavu: fallback font when no system fonts are configured'
+)
+conflicts=()
+options=('!lto' '!debug' '!strip')
+
+# The source archive and Cargo.lock are pinned in build.env as well; check-repo.py
+# rejects drift between this file, that manifest, and the workflow image.
+source=(
+    "pleamar-$pkgver.tar.gz::https://codeload.github.com/k4ditano/pleamar/tar.gz/refs/tags/v$pkgver"
+    'hello.plm'
+    'about.toml'
+    'third-party-licenses.hbs'
+)
+sha256sums=(
+    'c00d4bfe1eb44d4f0b616779855d54a86964682c6247be9e1b037b4a77b72db1'
+    '32d8eed78d01e5a25632e873b806bb55f38970b2fe15307f8dc6758e94c069ef'
+    '1bf13bff39492aef65c09a6bedfe20c4c1c362af678fd5d27634d8df8c50daf5'
+    '07d40deee960b01139eec65a2c3a5dfdde1cea86e05c1dd838196d1006e291a0'
+)
+
+export SOURCE_DATE_EPOCH=1796494844
+export TZ=UTC
+export PACKAGER='Anonx15 custom-pkg-builds'
+
+_codegen_flags='-C target-cpu=bdver2 -C target-feature=-avx'
+_native_flags='-O3 -DNDEBUG -march=bdver2 -mno-avx -fPIC -ffunction-sections -fdata-sections -fstack-protector-strong -D_FORTIFY_SOURCE=3'
+
+prepare() {
+    cd "$srcdir/pleamar-$pkgver" || return 1
+
+    printf '%s  %s\n' \
+        '665f0efb59cdbcb5a410fbd6e68c57e4c6a9e80cfa33eced5a07263f08fb33e2' \
+        'Cargo.lock' | sha256sum --check --strict -
+
+    export CARGO_HOME="$srcdir/cargo-home"
+    cargo fetch --locked
+}
+
+build() {
+    cd "$srcdir/pleamar-$pkgver" || return 1
+
+    export CARGO_HOME="$srcdir/cargo-home"
+    export CARGO_TARGET_DIR="$srcdir/target"
+    export CARGO_NET_OFFLINE=true
+    export CARGO_INCREMENTAL=0
+    export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
+    export CMAKE_BUILD_PARALLEL_LEVEL=2
+    export RUST_TEST_THREADS=2
+
+    export CC=clang
+    export CXX=clang++
+    export CFLAGS="$_native_flags -ffile-prefix-map=$srcdir=."
+    export CXXFLAGS="$_native_flags -ffile-prefix-map=$srcdir=."
+
+    export RUSTFLAGS="$_codegen_flags -C linker=clang -C link-arg=-fuse-ld=lld -C link-arg=-Wl,--build-id=sha1 -C link-arg=-Wl,-z,relro,-z,now -C link-arg=-Wl,--as-needed --remap-path-prefix=$srcdir=."
+    export CARGO_PROFILE_RELEASE_LTO=fat
+    export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=1
+    export CARGO_PROFILE_RELEASE_PANIC=abort
+    export CARGO_PROFILE_RELEASE_STRIP=symbols
+    export CARGO_PROFILE_RELEASE_DEBUG=0
+
+    cargo build --release --frozen --bin pleamar
+    cargo test --release --frozen --all-targets
+    ./run-tests.sh
+
+    cargo about generate \
+        --config "$srcdir/about.toml" \
+        --frozen \
+        --fail \
+        --output-file "$srcdir/THIRD-PARTY-LICENSES.html" \
+        "$srcdir/third-party-licenses.hbs"
+}
+
+package() {
+    cd "$srcdir/pleamar-$pkgver" || return 1
+
+    install -Dm755 "$srcdir/target/release/pleamar" \
+        "$pkgdir/usr/bin/pleamar"
+    install -Dm644 "$srcdir/hello.plm" \
+        "$pkgdir/usr/share/pleamar/scenes/hello.plm"
+
+    install -Dm644 LICENSE \
+        "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    install -Dm644 THIRD-PARTY.md \
+        "$pkgdir/usr/share/licenses/$pkgname/THIRD-PARTY.md"
+    install -Dm644 "$srcdir/THIRD-PARTY-LICENSES.html" \
+        "$pkgdir/usr/share/licenses/$pkgname/THIRD-PARTY-LICENSES.html"
+
+    install -Dm644 README.md \
+        "$pkgdir/usr/share/doc/$pkgname/README.md"
+    install -Dm644 docs/guide.md \
+        "$pkgdir/usr/share/doc/$pkgname/guide.md"
+    install -Dm644 docs/11-language-reference.md \
+        "$pkgdir/usr/share/doc/$pkgname/language-reference.md"
+    install -Dm644 docs/recipes.md \
+        "$pkgdir/usr/share/doc/$pkgname/recipes.md"
+    install -Dm644 docs/08-limitations.md \
+        "$pkgdir/usr/share/doc/$pkgname/limitations.md"
+    install -Dm644 docs/13-screen-readers.md \
+        "$pkgdir/usr/share/doc/$pkgname/screen-readers.md"
+
+    {
+        printf 'package=%s\n' "$pkgname-$pkgver-$pkgrel-${arch[0]}"
+        printf 'upstream=https://github.com/k4ditano/pleamar\n'
+        printf 'upstream_tag=v%s\n' "$pkgver"
+        printf 'upstream_commit=1b223293e8a75026856283fbd2b76eca530ce7a5\n'
+        printf 'source_archive_sha256=c00d4bfe1eb44d4f0b616779855d54a86964682c6247be9e1b037b4a77b72db1\n'
+        printf 'cargo_lock_sha256=665f0efb59cdbcb5a410fbd6e68c57e4c6a9e80cfa33eced5a07263f08fb33e2\n'
+        printf 'target=x86_64-unknown-linux-gnu\n'
+        printf 'target_cpu=bdver2 (AMD Piledriver / FX-4320)\n'
+        printf 'rustflags=%s\n' "$_codegen_flags"
+        printf 'native_flags=%s\n' "$_native_flags"
+        printf 'release_profile=lto=fat codegen-units=1 panic=abort strip=symbols\n'
+        printf 'source_date_epoch=%s\n' "$SOURCE_DATE_EPOCH"
+        printf 'build_image=%s\n' "${PLEAMAR_BUILD_IMAGE:-local}"
+        printf 'workflow=%s\n' "${GITHUB_WORKFLOW:-local}"
+        printf 'source_ref=%s\n' "${GITHUB_SHA:-local}"
+        printf 'workflow_run_id=%s\n' "${GITHUB_RUN_ID:-local}"
+        printf '\n[rustc]\n'
+        rustc --version --verbose
+        printf '\n[cargo]\n'
+        cargo --version
+        printf '\n[clang]\n'
+        clang --version | head -n 1
+        printf '\n[cargo-about]\n'
+        cargo about --version
+        printf '\n[note]\n'
+        printf 'QEMU bdver2 smoke tests do not replace benchmarking on the FX-4320/RX 470.\n'
+    } > "$pkgdir/usr/share/doc/$pkgname/BUILD-INFO"
+}
