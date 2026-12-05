@@ -24,7 +24,8 @@ export PLEAMAR_BUILD_IMAGE
 mkdir -p "$out"
 cd "$repo/packaging"
 
-makepkg --cleanbuild --nodeps --noconfirm
+makepkg --cleanbuild --nodeps --noconfirm 2>&1 | tee "$out/build.log"
+rm -f "$out/build.log"
 
 pkgfile=$(find . -maxdepth 1 -type f -name 'pleamar-*.pkg.tar.zst' -print -quit)
 if [[ -z "$pkgfile" ]]; then

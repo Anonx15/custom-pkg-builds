@@ -61,14 +61,34 @@ tar \
     -C "$repo" -cf - . | tar -C /build/work/repo -xf -
 chown -R builder:builder /build/work/repo
 
+set +e
 runuser --preserve-environment -u builder -- \
     env HOME=/build USER=builder LOGNAME=builder \
     bash /build/work/repo/scripts/ci/build-as-builder.sh \
         /build/work/repo /build/output
+build_status=$?
+set -e
 
 install -d -m 0755 "$repo/dist"
 cp -a /build/output/. "$repo/dist/"
 chmod -R a+rX "$repo/dist"
+
+if [[ "$build_status" -ne 0 ]]; then
+    log=/build/output/build.log
+    if [[ -f "$log" ]]; then
+        tail -n 160 "$log" > "$repo/dist/build-failure-tail.txt"
+        printf '::error title=pleamar build failed::%s\n' \
+            "$(tail -n 60 "$log" | tr '\n' ' ')" >&2
+        if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+            {
+                printf '## pleamar build failed\n\n```text\n'
+                tail -n 160 "$log"
+                printf '\n```\n'
+            } >> "$GITHUB_STEP_SUMMARY"
+        fi
+    fi
+    exit "$build_status"
+fi
 
 printf '\nBuilt artifacts:\n'
 find "$repo/dist" -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort

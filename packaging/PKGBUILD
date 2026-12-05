@@ -122,9 +122,13 @@ build() {
     export CARGO_PROFILE_RELEASE_STRIP=symbols
     export CARGO_PROFILE_RELEASE_DEBUG=0
 
+    printf '\n=== pleamar stage: cargo build ===\n'
     cargo build --release --frozen --bin pleamar
+    printf '\n=== pleamar stage: cargo test ===\n'
     cargo test --release --frozen --all-targets
+    printf '\n=== pleamar stage: language checks ===\n'
     ./run-tests.sh
+    printf '\n=== pleamar stage: third-party licenses ===\n'
 
     cargo about generate \
         --config "$srcdir/about.toml" \
@@ -136,6 +140,7 @@ build() {
 
 package() {
     cd "$srcdir/pleamar-$pkgver" || return 1
+    printf '\n=== pleamar stage: package ===\n'
 
     install -Dm755 "$srcdir/target/release/pleamar" \
         "$pkgdir/usr/bin/pleamar"
