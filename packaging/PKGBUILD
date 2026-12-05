@@ -122,10 +122,15 @@ build() {
     export CARGO_PROFILE_RELEASE_STRIP=symbols
     export CARGO_PROFILE_RELEASE_DEBUG=0
 
-    printf '\n=== pleamar stage: cargo build ===\n'
+    # A plain `cargo test --all-targets` fails at startup with SIGILL on the
+    # GitHub x86_64 runner before running any test. Keep the release package
+    # free of AVX and run the upstream tests separately with a conservative
+    # baseline so they still exercise their own code.
+    printf '\n=== pleamar stage: cargo build (bdver2, no AVX) ===\n'
     cargo build --release --frozen --bin pleamar
-    printf '\n=== pleamar stage: cargo test ===\n'
-    cargo test --release --frozen --all-targets
+    printf '\n=== pleamar stage: upstream tests (generic x86-64-v1 test binary) ===\n'
+    env -u RUSTFLAGS \
+        cargo test --release --frozen --all-targets --target-dir "$srcdir/target-tests"
     printf '\n=== pleamar stage: language checks ===\n'
     ./run-tests.sh
     printf '\n=== pleamar stage: third-party licenses ===\n'
