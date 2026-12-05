@@ -1,0 +1,126 @@
+name: Upstream Pleamar Pin Check
+
+on:
+  schedule:
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  check-upstream:
+    name: Probe Upstream pleamar HEAD & Open Pin PR
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+      options: --init --ulimit nofile=1024:524288
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Arch toolchain and standalone pleamar build/verify dependencies
+        run: |
+          pacman -Sy --noconfirm archlinux-keyring
+          pacman -Syu --noconfirm --needed \
+            rust \
+            cargo-auditable \
+            cargo-audit \
+            gcc \
+            binutils \
+            pkgconf \
+            git \
+            python \
+            file \
+            qemu-user \
+            pacman-contrib \
+            wayland \
+            libxkbcommon \
+            pam \
+            fontconfig \
+            vulkan-icd-loader \
+            mesa \
+            libglvnd
+          pacman -Scc --noconfirm
+
+      - name: Resolve latest upstream pleamar HEAD
+        id: resolve
+        run: |
+          source config/upstream-pins.env
+          pl_sha="$(git ls-remote "${PLEAMAR_REPO}" HEAD | awk '{print $1}')"
+          test -n "${pl_sha}"
+
+          if [[ "${pl_sha}" == "${PLEAMAR_REV}" ]]; then
+            echo "changed=false" >> "${GITHUB_OUTPUT}"
+            echo "Upstream pleamar pin is already up to date (${pl_sha})."
+          else
+            echo "changed=true" >> "${GITHUB_OUTPUT}"
+            echo "pl_sha=${pl_sha}" >> "${GITHUB_OUTPUT}"
+          fi
+
+      - name: Configure non-root builder user
+        if: steps.resolve.outputs.changed == 'true'
+        run: |
+          id -u builder >/dev/null 2>&1 || useradd -m -s /bin/bash builder
+          echo "builder ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/builder
+          chmod 440 /etc/sudoers.d/builder
+          chown -R builder:builder "${GITHUB_WORKSPACE}"
+          git config --system --add safe.directory '*'
+
+      - name: Cache Cargo registry and RustSec advisory DB
+        if: steps.resolve.outputs.changed == 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            /home/builder/.cargo/registry
+            /home/builder/.cargo/git
+            /home/builder/.cargo/advisory-db
+          key: cargo-${{ hashFiles('config/upstream-pins.env', 'config/target-flags.env') }}
+          restore-keys: |
+            cargo-
+
+      - name: Test build & verification against upstream pleamar HEAD
+        if: steps.resolve.outputs.changed == 'true'
+        env:
+          PL_SHA: ${{ steps.resolve.outputs.pl_sha }}
+        run: |
+          mkdir -p /home/builder/.cargo
+          chown -R builder:builder /home/builder/.cargo
+
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          p = Path("config/upstream-pins.env")
+          p.write_text(
+              "# Pinned upstream revision for deterministic, verified standalone pleamar builds.\n"
+              "# Updated via `.github/workflows/update-check.yml` only after audit, build, and\n"
+              "# verification gates pass.\n\n"
+              'PLEAMAR_REPO="https://github.com/k4ditano/pleamar.git"\n'
+              f'PLEAMAR_REV="{os.environ["PL_SHA"]}"\n'
+          )
+          PY
+
+          chown builder:builder config/upstream-pins.env
+          chmod +x "${GITHUB_WORKSPACE}"/scripts/*.sh
+          su - builder -c "cd '${GITHUB_WORKSPACE}' && ./scripts/build-all.sh"
+
+          # Clean build outputs so only config/upstream-pins.env stays modified for PR creation
+          rm -rf "${GITHUB_WORKSPACE}/work" "${GITHUB_WORKSPACE}/out"
+
+      - name: Create Pull Request for verified pin bump
+        if: steps.resolve.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@v7
+        with:
+          commit-message: "chore: bump verified pleamar upstream pin"
+          title: "chore: bump verified pleamar upstream pin"
+          body: |
+            Automated upstream `k4ditano/pleamar` pin probe passed:
+            - `audit-deps.sh` (RustSec)
+            - `makepkg` (`bdver2` + hardening + `cargo-auditable`)
+            - `verify-isa.sh` + `verify-pkg.sh` (`qemu-x86_64 -cpu Opteron_G5` smoke tests)
+
+            Updated revision:
+            - `pleamar`: `${{ steps.resolve.outputs.pl_sha }}`
+          branch: chore/upstream-pin-bump
+          delete-branch: true
