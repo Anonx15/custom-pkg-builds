@@ -1,0 +1,174 @@
+name: Build FX-4320 Standalone Pleamar Package
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'config/**'
+      - 'packages/**'
+      - 'scripts/**'
+      - '.github/workflows/build.yml'
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Publish rolling pacman repository release (repo-x86_64)'
+        required: true
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build & Verify pleamar (bdver2 / FX-4320)
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+      options: --init --ulimit nofile=1024:524288
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Arch toolchain and standalone pleamar build/verify dependencies
+        run: |
+          pacman -Sy --noconfirm archlinux-keyring
+          pacman -Syu --noconfirm --needed \
+            rust \
+            cargo-auditable \
+            cargo-audit \
+            gcc \
+            binutils \
+            pkgconf \
+            git \
+            python \
+            file \
+            qemu-user \
+            pacman-contrib \
+            gnupg \
+            wayland \
+            libxkbcommon \
+            pam \
+            fontconfig \
+            vulkan-icd-loader \
+            mesa \
+            libglvnd
+          pacman -Scc --noconfirm
+
+      - name: Configure non-root builder user
+        run: |
+          id -u builder >/dev/null 2>&1 || useradd -m -s /bin/bash builder
+          echo "builder ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/builder
+          chmod 440 /etc/sudoers.d/builder
+          chown -R builder:builder "${GITHUB_WORKSPACE}"
+          git config --system --add safe.directory '*'
+
+      - name: Cache Cargo registry and RustSec advisory DB
+        uses: actions/cache@v4
+        with:
+          path: |
+            /home/builder/.cargo/registry
+            /home/builder/.cargo/git
+            /home/builder/.cargo/advisory-db
+          key: cargo-${{ hashFiles('config/upstream-pins.env', 'config/target-flags.env') }}
+          restore-keys: |
+            cargo-
+
+      - name: Ensure builder owns restored Cargo cache
+        run: |
+          mkdir -p /home/builder/.cargo
+          chown -R builder:builder /home/builder/.cargo
+
+      - name: Build package and enforce verification gates
+        env:
+          PACMAN_GPG_KEY: ${{ secrets.PACMAN_GPG_KEY }}
+          PACMAN_GPG_KEY_ID: ${{ secrets.PACMAN_GPG_KEY_ID }}
+        run: |
+          if [[ -n "${PACMAN_GPG_KEY}" || -n "${PACMAN_GPG_KEY_ID}" ]]; then
+            test -n "${PACMAN_GPG_KEY}" && test -n "${PACMAN_GPG_KEY_ID}" || {
+              echo "FATAL: PACMAN_GPG_KEY and PACMAN_GPG_KEY_ID must both be set together" >&2
+              exit 1
+            }
+            su - builder -c 'mkdir -p ~/.gnupg && chmod 700 ~/.gnupg'
+            printf '%s' "${PACMAN_GPG_KEY}" | su - builder -c 'gpg --batch --import'
+          fi
+          chmod +x "${GITHUB_WORKSPACE}"/scripts/*.sh
+          su - builder -c "cd '${GITHUB_WORKSPACE}' && \
+            PACMAN_GPG_KEY_ID='${PACMAN_GPG_KEY_ID:-}' \
+            ./scripts/build-all.sh"
+
+      - name: Upload verified Arch package and pacman repo
+        uses: actions/upload-artifact@v4
+        with:
+          name: fx4320-pleamar
+          path: |
+            out/*.pkg.tar.zst
+            out/SHA256SUMS
+            out/repo/*
+          if-no-files-found: error
+
+      - name: Attest build provenance
+        if: github.event_name != 'pull_request'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: 'out/*.pkg.tar.zst'
+
+      - name: Prune stale package assets from rolling repo release
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO_SLUG: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.error, urllib.request
+          token = os.environ["GH_TOKEN"]
+          repo = os.environ["REPO_SLUG"]
+          headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json"}
+          req = urllib.request.Request(
+              f"https://api.github.com/repos/{repo}/releases/tags/repo-x86_64",
+              headers=headers,
+          )
+          try:
+              with urllib.request.urlopen(req) as resp:
+                  rel = json.load(resp)
+          except urllib.error.HTTPError as e:
+              if e.code == 404:
+                  print("Rolling release repo-x86_64 does not exist yet; skipping prune.")
+                  raise SystemExit(0)
+              raise
+          for asset in rel.get("assets", []):
+              name = asset["name"]
+              if name.endswith((".pkg.tar.zst", ".pkg.tar.zst.sig")):
+                  del_req = urllib.request.Request(
+                      f"https://api.github.com/repos/{repo}/releases/assets/{asset['id']}",
+                      headers=headers,
+                      method="DELETE",
+                  )
+                  urllib.request.urlopen(del_req).read()
+                  print(f"Deleted stale asset: {name}")
+          PY
+
+      - name: Publish rolling pacman repo release (repo-x86_64)
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/main') || (github.event_name == 'workflow_dispatch' && inputs.publish_release == true)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: repo-x86_64
+          name: FX-4320 Rolling Pacman Repository (x86_64)
+          body: |
+            Rolling Arch Linux (`x86_64`) pacman repository for standalone **pleamar**, tuned for **AMD FX-4320 (`bdver2`) + RX 470** on Hyprland.
+            Latest update from build `#${{ github.run_number }}` (`${{ github.sha }}`).
+          files: |
+            out/SHA256SUMS
+            out/repo/*
+          overwrite_files: true
+          make_latest: true

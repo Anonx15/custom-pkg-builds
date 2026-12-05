@@ -1,0 +1,12 @@
+post_install() {
+  echo ":: pleamar installed for AMD FX-4320 (bdver2) + RX 470."
+  echo ":: Hyprland integration:"
+  echo "::   1. Put your scenes in ~/.config/pleamar/shells/ (example: /usr/share/pleamar/examples/bar.plm)"
+  echo "::   2. Add commands to ~/.config/pleamar/autostart"
+  echo "::   3. Add 'exec-once = pleamar --autostart' to ~/.config/hypr/hyprland.conf"
+  echo "::   4. Lock screens use PAM (/etc/pam.d/pleamar if present, else /etc/pam.d/login)."
+}
+
+post_upgrade() {
+  post_install
+}

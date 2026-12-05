@@ -1,0 +1,134 @@
+# Maintainer: custom-pkg-builds (FX-4320 / RX 470 single-workstation profile)
+pkgname=pleamar
+pkgver=0.8.8
+pkgrel=1
+pkgdesc="Desktop shell language and GPU runtime for Wayland/Hyprland, tuned for AMD FX-4320 (bdver2) + RX 470"
+arch=('x86_64')
+url="https://github.com/k4ditano/pleamar"
+license=('BSD-3-Clause')
+depends=(
+  'wayland'
+  'libxkbcommon'
+  'pam'
+  'fontconfig'
+  'vulkan-icd-loader'
+  'vulkan-radeon'
+  'mesa'
+  'libglvnd'
+)
+optdepends=(
+  'hyprland: recommended Wayland compositor (native IPC sockets + ext-session-lock)'
+  'wireplumber: wpctl audio sink/source device switching and volume'
+  'libpulse: pactl audio volume fallback'
+  'brightnessctl: display backlight control'
+  'iw: Wi-Fi link status monitoring'
+  'ffmpeg: video playback and --film video export'
+)
+makedepends=(
+  'git'
+  'rust'
+  'cargo-auditable'
+  'gcc'
+  'pkgconf'
+  'python'
+)
+options=('!lto' '!debug' 'strip')
+install=pleamar.install
+
+_pleamar_rev="${PLEAMAR_REV:-1b223293e8a75026856283fbd2b76eca530ce7a5}"
+
+source=(
+  "pleamar::git+https://github.com/k4ditano/pleamar.git#commit=${_pleamar_rev}"
+)
+sha256sums=('SKIP')
+
+pkgver() {
+  cd "${srcdir}/pleamar"
+  local base_ver rev_count short_sha
+  base_ver="$(sed -nE 's/^version\s*=\s*"([^"]+)"/\1/p' Cargo.toml | head -n1)"
+  rev_count="$(git rev-list --count HEAD)"
+  short_sha="$(git rev-parse --short=7 HEAD)"
+  printf "%s.r%s.g%s" "${base_ver}" "${rev_count}" "${short_sha}"
+}
+
+_feature_args() {
+  if [[ "${PLEAMAR_STRIP_ACCESSIBILITY:-1}" == "1" ]]; then
+    printf '%s\n' "--no-default-features" "--features" "luau,mimalloc"
+  fi
+}
+
+prepare() {
+  cd "${srcdir}/pleamar"
+  if [[ -n "${PLEAMAR_AUDIT_SCRIPT:-}" && -x "${PLEAMAR_AUDIT_SCRIPT}" ]]; then
+    "${PLEAMAR_AUDIT_SCRIPT}" "Cargo.lock"
+  elif command -v cargo-audit >/dev/null 2>&1; then
+    cargo audit --file "Cargo.lock"
+  fi
+}
+
+build() {
+  if [[ -n "${PLEAMAR_FLAGS_ENV:-}" && -f "${PLEAMAR_FLAGS_ENV}" ]]; then
+    # shellcheck disable=SC1090
+    source "${PLEAMAR_FLAGS_ENV}"
+  fi
+
+  cd "${srcdir}/pleamar"
+
+  unset RUSTFLAGS
+  export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="${BASE_TARGET_RUSTFLAGS}"
+  export CARGO_INCREMENTAL=0
+
+  local feature_args=()
+  mapfile -t feature_args < <(_feature_args)
+
+  cargo auditable build \
+    --target "${PLEAMAR_TARGET_TRIPLE:-x86_64-unknown-linux-gnu}" \
+    --release \
+    --locked \
+    "${feature_args[@]}"
+}
+
+check() {
+  if [[ -n "${PLEAMAR_FLAGS_ENV:-}" && -f "${PLEAMAR_FLAGS_ENV}" ]]; then
+    # shellcheck disable=SC1090
+    source "${PLEAMAR_FLAGS_ENV}"
+  fi
+
+  cd "${srcdir}/pleamar"
+  unset RUSTFLAGS
+  export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS="${BASE_TARGET_RUSTFLAGS}"
+
+  if command -v qemu-x86_64 >/dev/null 2>&1; then
+    export CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="qemu-x86_64 -cpu Opteron_G5"
+  fi
+
+  local feature_args=()
+  mapfile -t feature_args < <(_feature_args)
+
+  # Reuse release dependencies compiled in build() instead of compiling a second Debug tree.
+  cargo test \
+    --target "${PLEAMAR_TARGET_TRIPLE:-x86_64-unknown-linux-gnu}" \
+    --release \
+    --locked \
+    --lib \
+    --no-fail-fast \
+    "${feature_args[@]}"
+
+  # Run unstripped ISA disassembly audit before makepkg strips .symtab.
+  if [[ -n "${PLEAMAR_ISA_SCRIPT:-}" && -x "${PLEAMAR_ISA_SCRIPT}" ]]; then
+    local triple="${PLEAMAR_TARGET_TRIPLE:-x86_64-unknown-linux-gnu}"
+    "${PLEAMAR_ISA_SCRIPT}" "target/${triple}/release/pleamar"
+  fi
+}
+
+package() {
+  local triple="${PLEAMAR_TARGET_TRIPLE:-x86_64-unknown-linux-gnu}"
+  cd "${srcdir}/pleamar"
+
+  install -Dm755 "target/${triple}/release/pleamar" "${pkgdir}/usr/bin/pleamar"
+  install -Dm644 "examples/bar.plm" "${pkgdir}/usr/share/pleamar/examples/bar.plm"
+  install -Dm644 "examples/bar.luau" "${pkgdir}/usr/share/pleamar/examples/bar.luau"
+
+  install -Dm644 "LICENSE" "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+  install -Dm644 "THIRD-PARTY.md" "${pkgdir}/usr/share/licenses/${pkgname}/THIRD-PARTY.md"
+}
