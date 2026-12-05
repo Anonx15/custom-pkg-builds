@@ -56,7 +56,7 @@ build() {
 check() {
   cd "$pkgname-$_commit"
   _set_build_flags
-  # Upstream ignores its real-GPU test in src/gpu.rs by default.
+  # Upstream marks its GPU/compositor tests ignored for headless runs.
   CARGO_PROFILE_TEST_DEBUG=0 cargo test --frozen --target "$_target"
 }
 

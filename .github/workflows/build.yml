@@ -15,7 +15,8 @@ defaults:
     shell: bash
 
 env:
-  PILEDRIVER_CPU: 'Opteron_G5-v1,-misalignsse,-xop,-fma4,-tbm'
+  # QEMU's Opteron model omits BMI1, which the FX-4320 supports.
+  PILEDRIVER_CPU: 'Opteron_G5-v1,+bmi1,-misalignsse,-xop,-fma4,-tbm'
 
 jobs:
   build:
