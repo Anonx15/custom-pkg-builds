@@ -94,8 +94,12 @@ the custom repository's `SigLevel` to `Required TrustedOnly`.
   `pkgrel` instead for packaging-only changes that should update installed copies.
 - The build checks source hashes, compiles with the upstream dependency lock,
   runs upstream Rust tests, and installs the result in a fresh Arch container
-  for a headless version and scene check. Only a push to `main` publishes the
-  package and pacman database.
+  for a headless version and scene check. CI runs the tuned binary under a
+  QEMU Piledriver CPU model rather than assuming the runner has the same CPU.
+  The build keeps Piledriver tuning but disables four legacy instruction
+  extensions that QEMU cannot emulate (TBM, XOP, FMA4, and LWP); normal AVX and
+  FMA remain enabled. QEMU is not installed on the workstation.
+  Only a push to `main` publishes the package and pacman database.
 
 This repository's build files are [MIT licensed](LICENSE). Pleamar is BSD-3-Clause;
 its license and generated dependency license notices ship under

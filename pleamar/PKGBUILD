@@ -36,9 +36,11 @@ prepare() {
 _set_build_flags() {
   export CFLAGS="${CFLAGS//-march=x86-64/-march=bdver2}"
   export CXXFLAGS="${CXXFLAGS//-march=x86-64/-march=bdver2}"
-  export CFLAGS="${CFLAGS//-mtune=generic/-mtune=bdver2} -march=bdver2"
-  export CXXFLAGS="${CXXFLAGS//-mtune=generic/-mtune=bdver2} -march=bdver2"
-  export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-C target-cpu=bdver2 -C relro-level=full"
+  # QEMU's Piledriver model cannot execute these legacy AMD extensions.
+  local cpu_flags='-march=bdver2 -mno-tbm -mno-xop -mno-fma4 -mno-lwp'
+  export CFLAGS="${CFLAGS//-mtune=generic/-mtune=bdver2} $cpu_flags"
+  export CXXFLAGS="${CXXFLAGS//-mtune=generic/-mtune=bdver2} $cpu_flags"
+  export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-C target-cpu=bdver2 -C target-feature=-tbm,-xop,-fma4,-lwp -C relro-level=full"
   local flag
   for flag in $LDFLAGS; do
     RUSTFLAGS+=" -C link-arg=$flag"

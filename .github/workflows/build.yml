@@ -14,6 +14,9 @@ defaults:
   run:
     shell: bash
 
+env:
+  PILEDRIVER_CPU: 'Opteron_G5-v1,-misalignsse,-xop,-fma4,-tbm'
+
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -25,7 +28,7 @@ jobs:
           persist-credentials: false
       - name: Install build and test dependencies
         run: |
-          pacman -Syu --noconfirm --needed rust cargo-about namcap \
+          pacman -Syu --noconfirm --needed rust cargo-about namcap qemu-user \
             wayland libxkbcommon pam fontconfig vulkan-icd-loader ttf-dejavu
           useradd --create-home builder
           install -d -o builder -g builder /home/builder/build
@@ -36,7 +39,7 @@ jobs:
           CARGO_BUILD_JOBS: '2'
         run: |
           runuser -u builder -- makepkg --printsrcinfo | diff -u .SRCINFO -
-          runuser -u builder -- makepkg --noconfirm
+          runuser -u builder -- env CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER="qemu-x86_64 -cpu $PILEDRIVER_CPU" makepkg --noconfirm
           namcap PKGBUILD pleamar-*.pkg.tar.zst
       - name: Upload package
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -58,15 +61,15 @@ jobs:
           path: package
       - name: Install and check the packaged binary and example
         run: |
-          pacman -Syu --noconfirm --needed ttf-dejavu
+          pacman -Syu --noconfirm --needed ttf-dejavu qemu-user
           pacman -U --noconfirm package/pleamar-*.pkg.tar.zst
           test -s /usr/share/licenses/pleamar/LICENSE
           test -s /usr/share/licenses/pleamar/THIRD-PARTY-LICENSES.txt
           ldd /usr/bin/pleamar | tee /tmp/pleamar-ldd
           if grep -q 'not found' /tmp/pleamar-ldd; then exit 1; fi
           useradd --create-home smoke
-          runuser -u smoke -- pleamar --version
-          runuser -u smoke -- pleamar --check /usr/share/pleamar/examples/bar.plm
+          runuser -u smoke -- qemu-x86_64 -cpu "$PILEDRIVER_CPU" /usr/bin/pleamar --version
+          runuser -u smoke -- qemu-x86_64 -cpu "$PILEDRIVER_CPU" /usr/bin/pleamar --check /usr/share/pleamar/examples/bar.plm
 
   publish:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
