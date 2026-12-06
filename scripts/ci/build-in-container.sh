@@ -84,8 +84,12 @@ if [[ "$build_status" -ne 0 ]]; then
             cat /build/output/function-logs.txt 2>/dev/null || true
             tail -n 1000 "$log"
         } > "$repo/dist/build-failure-diagnostics.txt"
-        grep -n -E 'FAILED|failures:|panicked at|SIGILL|Illegal instruction|ERROR:|error: test failed|test result:' \
-            "$repo/dist/build-failure-diagnostics.txt" | tail -n 80 >&2 || true
+        {
+            printf '::group::Per-function failure diagnostics\n'
+            grep -n -E 'FAILED|failures:|panicked at|SIGILL|Illegal instruction|ERROR:|error: test failed|test result:' \
+                "$repo/dist/build-failure-diagnostics.txt" | tail -n 80 || true
+            printf '::endgroup::\n'
+        } >&2
         printf '::error title=pleamar build failed::%s\n' \
             "$(tail -n 60 "$log" | tr '\n' ' ')" >&2
         if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
