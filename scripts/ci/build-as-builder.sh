@@ -24,7 +24,17 @@ export PLEAMAR_BUILD_IMAGE
 mkdir -p "$out"
 cd "$repo/packaging"
 
+set +e
 makepkg --cleanbuild --nodeps --noconfirm --log 2>&1 | tee "$out/build.log"
+build_status=${PIPESTATUS[0]}
+set -e
+if [[ "$build_status" -ne 0 ]]; then
+    grep -n -E 'FAILED|failures:|panicked at|SIGILL|Illegal instruction|ERROR:|error: test failed|test result:' \
+        "$out/build.log" | tail -n 60 >&2 || true
+    printf '\nLast 100 lines of the build log:\n' >&2
+    tail -n 100 "$out/build.log" >&2
+    exit "$build_status"
+fi
 
 pkgfile=$(find . -maxdepth 1 -type f -name 'pleamar-*.pkg.tar.zst' -print -quit)
 if [[ -z "$pkgfile" ]]; then
