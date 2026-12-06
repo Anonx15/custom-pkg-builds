@@ -1,0 +1,27 @@
+// expect: ok
+// A deliberately small, standalone smoke scene. It is not Marea or pleamar-wm.
+language 0.15
+
+scene Hello {
+    surface {
+        size: 520, 200
+        kind: window
+        title: "pleamar"
+        app_id: "org.pleamar.Hello"
+        keyboard: on_demand
+    }
+
+    box { from: 0, 0; size: 520, 200; corner: 22; color: #151616 }
+    text "pleamar" { at: 260, 82; anchor: center; size: 38; weight: 700; color: #f5f7f5 }
+    text "standalone on Hyprland" { at: 260, 126; anchor: center; size: 15; color: #9ed6bd }
+
+    zone box close {
+        from: 456, 18
+        size: 40, 40
+        corner: 12
+        cursor: pointer
+        label: "Quit pleamar"
+    }
+    text "x" { at: 476, 38; anchor: center; size: 18; color: #f5f7f5 }
+    on press close { quit }
+}

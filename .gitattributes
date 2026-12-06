@@ -1,0 +1,6 @@
+* text=auto eol=lf
+*.sh text eol=lf
+PKGBUILD text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.pkg.tar.zst binary
