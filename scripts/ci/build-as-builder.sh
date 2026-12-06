@@ -58,7 +58,8 @@ fi
 
 {
     printf 'makepkg=passed\n'
-    printf 'cargo_test_release_all_targets=passed\n'
+    printf 'upstream_rust_tests=passed\n'
+    printf 'upstream_test_binary=generic_x86-64-v1_unoptimized_system_allocator\n'
     printf 'upstream_run_tests=passed\n'
     printf 'cargo_about=passed\n'
     printf 'namcap=passed\n'

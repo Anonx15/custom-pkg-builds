@@ -74,32 +74,7 @@ cp -a /build/output/. "$repo/dist/"
 chmod -R a+rX "$repo/dist"
 
 if [[ "$build_status" -ne 0 ]]; then
-    if compgen -G '/build/work/repo/packaging/src/pleamar-*.log' >/dev/null; then
-        cat /build/work/repo/packaging/src/pleamar-*.log > /build/output/function-logs.txt
-    fi
-    log=/build/output/build.log
-    if [[ -f "$log" ]]; then
-        tail -n 160 "$log" > "$repo/dist/build-failure-tail.txt"
-        {
-            cat /build/output/function-logs.txt 2>/dev/null || true
-            tail -n 1000 "$log"
-        } > "$repo/dist/build-failure-diagnostics.txt"
-        {
-            printf '::group::Per-function failure diagnostics\n'
-            grep -n -E 'FAILED|failures:|panicked at|SIGILL|Illegal instruction|ERROR:|error: test failed|test result:' \
-                "$repo/dist/build-failure-diagnostics.txt" | tail -n 80 || true
-            printf '::endgroup::\n'
-        } >&2
-        printf '::error title=pleamar build failed::%s\n' \
-            "$(tail -n 60 "$log" | tr '\n' ' ')" >&2
-        if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
-            {
-                printf '## pleamar build failed\n\n```text\n'
-                tail -n 160 "$log"
-                printf '\n```\n'
-            } >> "$GITHUB_STEP_SUMMARY"
-        fi
-    fi
+    printf 'pleamar makepkg failed with status %s\n' "$build_status" >&2
     exit "$build_status"
 fi
 
