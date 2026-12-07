@@ -1,0 +1,80 @@
+name: Upstream update
+
+on:
+  schedule:
+    - cron: '23 8 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: pleamar-update
+  cancel-in-progress: false
+
+jobs:
+  propose:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - name: Pin a new stable release without executing it
+        id: candidate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          upstream=https://github.com/k4ditano/pleamar.git
+          resolve_tag() {
+            local tip
+            tip=$(git ls-remote --exit-code "$upstream" "refs/tags/$1" "refs/tags/$1^{}") || return
+            awk 'NR == 1 { commit=$1 } /\^\{\}$/ { commit=$1 } END { print commit }' <<< "$tip"
+          }
+          current=$(sed -n 's/^pkgver=//p' PKGBUILD)
+          pinned=$(sed -n 's/^_commit=//p' PKGBUILD)
+          [[ "$current" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$pinned" =~ ^[0-9a-f]{40}$ ]]
+          if [[ $(resolve_tag "v$current") != "$pinned" ]]; then
+            echo "::error::The pinned upstream tag v$current moved or could not be resolved."
+            exit 1
+          fi
+
+          tag=$(gh api repos/k4ditano/pleamar/releases/latest --jq '.tag_name')
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          version=${tag#v}
+          if [[ "$version" == "$current" || $(printf '%s\n' "$current" "$version" | sort -V | tail -n1) != "$version" ]]; then
+            echo "No stable release newer than v$current."
+            exit 0
+          fi
+
+          commit=$(resolve_tag "$tag")
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
+          archive=$(mktemp)
+          trap 'rm -f "$archive"' EXIT
+          curl --fail --location --retry 3 --output "$archive" \
+            "https://codeload.github.com/k4ditano/pleamar/tar.gz/refs/tags/$tag"
+          [[ $(resolve_tag "$tag") == "$commit" ]]
+          checksum=$(sha256sum "$archive")
+          sed -i -e "s/^pkgver=.*/pkgver=$version/" \
+            -e 's/^pkgrel=.*/pkgrel=1/' \
+            -e "s/^_commit=.*/_commit=$commit/" \
+            -e "s/^sha256sums=.*/sha256sums=('${checksum%% *}')/" PKGBUILD
+          printf 'tag=%s\ncommit=%s\n' "$tag" "$commit" >> "$GITHUB_OUTPUT"
+      - name: Open or refresh the update PR
+        if: steps.candidate.outputs.tag != ''
+        uses: peter-evans/create-pull-request@22a9089034f40e5a961c8808d113e2c98fb63676 # v7
+        with:
+          token: ${{ github.token }}
+          base: main
+          branch: update/pleamar-${{ steps.candidate.outputs.tag }}
+          add-paths: PKGBUILD
+          commit-message: Update Pleamar to ${{ steps.candidate.outputs.tag }}
+          title: Update Pleamar to ${{ steps.candidate.outputs.tag }}
+          body: |
+            Upstream stable tag: ${{ steps.candidate.outputs.tag }}
+            Upstream commit: ${{ steps.candidate.outputs.commit }}
+
+            Select **Approve workflows to run**, then wait for the required
+            `verify` check before reviewing and merging.
