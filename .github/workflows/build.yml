@@ -34,7 +34,7 @@ jobs:
           persist-credentials: false
       - name: Build and test as an unprivileged user
         run: |
-          epoch=$(git show -s --format=%ct HEAD)
+          epoch=$(git -c safe.directory="$GITHUB_WORKSPACE" show -s --format=%ct HEAD)
           install -d -o builder -g builder /home/builder/package
           install -m644 PKGBUILD /home/builder/package/PKGBUILD
           runuser -u builder -- bash -c '
