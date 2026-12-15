@@ -1,8 +1,8 @@
 # shellcheck disable=SC2034,SC2154
 pkgname=pleamar
-pkgver=0.8.11
+pkgver=0.8.15
 pkgrel=1
-_commit=a9e3c9971d255f62c30ef199c997238dd58bc641
+_commit=abd6af270ea99b96bcdaf07073cacf1ac4a25aaf
 pkgdesc='Desktop shell language and runtime for Wayland (AMD FX-4320 build)'
 arch=('x86_64')
 url='https://github.com/k4ditano/pleamar'
@@ -21,7 +21,7 @@ optdepends=('vulkan-radeon: Vulkan on AMD Radeon'
             'ffmpeg: video playback and probing')
 options=('!lto' '!debug' 'strip')
 source=("$pkgname-$pkgver.tar.gz::https://codeload.github.com/k4ditano/pleamar/tar.gz/refs/tags/v$pkgver")
-sha256sums=('aec9b9455ec0e02414b277f2690838e4f48b3186449407f6761dceb29f827a78')
+sha256sums=('273c41555d3d1137fdd6bcce5251e62328afe0d633587054c6bea2299d783c05')
 _target=x86_64-unknown-linux-gnu
 _features=(--no-default-features --features 'luau,mimalloc')
 
